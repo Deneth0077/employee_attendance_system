@@ -17,7 +17,8 @@ import {
   ChevronDown,
   Search,
   Sparkles,
-  Settings
+  Settings,
+  Users
 } from "lucide-react";
 import { analyzeAttendance, analyzeAttendanceRange, getEmployeeIds } from "@/lib/attendance";
 import { Parser } from "json2csv";
@@ -111,7 +112,7 @@ function cn(...inputs) {
 export default function Home() {
   const [file, setFile] = useState(null);
   const [fileText, setFileText] = useState("");
-  const [activeTab, setActiveTab] = useState("analyzer"); // "analyzer" or "net-hours"
+  const [activeTab, setActiveTab] = useState("analyzer"); // "analyzer", "net-hours", or "multi-inout"
   const [employeeId, setEmployeeId] = useState(""); // Kept for backward compatibility/single input if needed
   const [availableEmployees, setAvailableEmployees] = useState([]);
   const [selectedEmployees, setSelectedEmployees] = useState([]);
@@ -134,6 +135,12 @@ export default function Home() {
   const [viewEmployeeNetHours, setViewEmployeeNetHours] = useState(null);
   const [bulkPasteInput, setBulkPasteInput] = useState("");
   const [singleIdInput, setSingleIdInput] = useState("");
+
+  // Multi-Employee In/Out States
+  const [selectedEmployeesInOut, setSelectedEmployeesInOut] = useState([]);
+  const [multiInOutStartDate, setMultiInOutStartDate] = useState("");
+  const [multiInOutEndDate, setMultiInOutEndDate] = useState("");
+  const [multiInOutSearch, setMultiInOutSearch] = useState("");
 
   // AI Auditor States
   const [userApiKey, setUserApiKey] = useState(() => (typeof window !== "undefined" ? localStorage.getItem("gemini_api_key") || "" : ""));
@@ -221,6 +228,22 @@ export default function Home() {
         const defaultSelected = DEFAULT_EMPLOYEE_LIST.filter(id => ids.includes(id));
         setSelectedEmployeesNet(defaultSelected);
         setBulkPasteInput(defaultSelected.join("\n"));
+
+        // Multi-Employee In/Out defaults to empty and auto-detects min/max date from file
+        setSelectedEmployeesInOut([]);
+        const dateMatches = text.match(/\b\d{4}-\d{2}-\d{2}\b/g);
+        if (dateMatches && dateMatches.length > 0) {
+          const sortedDates = [...new Set(dateMatches)].sort();
+          setMultiInOutStartDate(sortedDates[0]);
+          setMultiInOutEndDate(sortedDates[sortedDates.length - 1]);
+        } else {
+          const now = new Date();
+          const y = now.getFullYear();
+          const m = String(now.getMonth() + 1).padStart(2, "0");
+          const lastDay = String(new Date(y, now.getMonth() + 1, 0).getDate()).padStart(2, "0");
+          setMultiInOutStartDate(`${y}-${m}-01`);
+          setMultiInOutEndDate(`${y}-${m}-${lastDay}`);
+        }
       } catch (err) {
         setError("Error reading file.");
       }
@@ -262,6 +285,92 @@ export default function Home() {
   const handleClearList = () => {
     setSelectedEmployeesNet([]);
     setBulkPasteInput("");
+  };
+
+  // Multi-Employee In/Out Helpers
+  const formatYMD = (dateObj) => {
+    if (!dateObj) return "-";
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+    const d = String(dateObj.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  };
+
+  const toggleMultiInOutEmployee = (id) => {
+    setSelectedEmployeesInOut(prev =>
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const selectAllMultiInOutEmployees = () => {
+    if (selectedEmployeesInOut.length === availableEmployees.length) {
+      setSelectedEmployeesInOut([]);
+    } else {
+      setSelectedEmployeesInOut([...availableEmployees]);
+    }
+  };
+
+  const clearMultiInOutEmployees = () => {
+    setSelectedEmployeesInOut([]);
+  };
+
+  const multiInOutReports = useMemo(() => {
+    if (!fileText || selectedEmployeesInOut.length === 0 || !multiInOutStartDate || !multiInOutEndDate) {
+      return [];
+    }
+    if (new Date(multiInOutStartDate) > new Date(multiInOutEndDate)) {
+      return [];
+    }
+    return selectedEmployeesInOut.map((empId, idx) => {
+      const report = analyzeAttendanceRange(fileText, empId, multiInOutStartDate, multiInOutEndDate);
+      return {
+        order: idx + 1,
+        employeeId: empId,
+        report
+      };
+    });
+  }, [fileText, selectedEmployeesInOut, multiInOutStartDate, multiInOutEndDate]);
+
+  const downloadMultiInOutExcel = () => {
+    if (multiInOutReports.length === 0) return;
+
+    const rows = [];
+    multiInOutReports.forEach(({ order, employeeId: empId, report }) => {
+      report.dailyRecords.forEach(r => {
+        const inDate = r.inTime !== "-" && r.inDateTime ? formatYMD(r.inDateTime) : r.date;
+        const inTime = r.inTime !== "-" ? r.inTime : "-";
+        const outTime = r.outTime !== "-" ? r.outTime : "-";
+        const outDate = r.outTime !== "-" && r.outDateTime ? formatYMD(r.outDateTime) : "-";
+
+        rows.push({
+          "Order": order,
+          "Employee ID": empId,
+          "In Date": inDate,
+          "In Time": inTime,
+          "Out Time": outTime,
+          "Out Date": outDate,
+          "Status": r.status
+        });
+      });
+    });
+
+    if (rows.length === 0) return;
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws["!cols"] = [
+      { wch: 8 },  // Order
+      { wch: 14 }, // Employee ID
+      { wch: 14 }, // In Date
+      { wch: 12 }, // In Time
+      { wch: 12 }, // Out Time
+      { wch: 14 }, // Out Date
+      { wch: 16 }  // Status
+    ];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Multi_Employee_InOut");
+    const fileName = `Multi_Employee_InOut_${multiInOutStartDate}_to_${multiInOutEndDate}.xlsx`;
+    XLSX.writeFile(wb, fileName);
   };
 
   const handleAddSingleId = () => {
@@ -1012,6 +1121,18 @@ export default function Home() {
             >
               <Download className="w-4 h-4" />
               Bulk Net Hours Exporter
+            </button>
+            <button
+              onClick={() => setActiveTab("multi-inout")}
+              className={cn(
+                "px-5 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-2",
+                activeTab === "multi-inout"
+                  ? "bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-900/20"
+                  : "text-muted-foreground hover:text-white hover:bg-white/5"
+              )}
+            >
+              <Users className="w-4 h-4" />
+              Multi-Employee In/Out
             </button>
           </div>
         </div>
@@ -1902,6 +2023,284 @@ export default function Home() {
                       </tbody>
                     </table>
                   </div>
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+
+        {activeTab === "multi-inout" && (
+          <motion.div
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 15 }}
+            className="grid grid-cols-1 lg:grid-cols-4 gap-8"
+          >
+            {/* Controls Panel */}
+            <div className="lg:col-span-1 space-y-6">
+              <div className="glass-morphism rounded-3xl p-6 space-y-6">
+                <h2 className="text-xl font-semibold flex items-center gap-2">
+                  <Filter className="w-5 h-5 text-indigo-400" />
+                  In/Out Parameters
+                </h2>
+
+                <div className="space-y-4">
+                  {/* Log File */}
+                  <div className="space-y-1">
+                    <label className="text-sm font-medium text-muted-foreground font-semibold">Log File</label>
+                    {file ? (
+                      <div className="bg-glass border border-glass-border rounded-2xl p-4 flex items-center gap-3">
+                        <FileText className="w-8 h-8 text-indigo-400" />
+                        <div className="flex-1 overflow-hidden">
+                          <p className="text-sm font-medium truncate">{file.name}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {availableEmployees.length} employees loaded
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-glass-border rounded-2xl cursor-pointer hover:bg-glass transition-colors">
+                        <div className="flex flex-col items-center justify-center pt-5 pb-6">
+                          <Upload className="w-8 h-8 mb-2 text-muted-foreground" />
+                          <p className="text-xs text-muted-foreground">
+                            Click to upload data.dat
+                          </p>
+                        </div>
+                        <input type="file" className="hidden" onChange={handleFileUpload} />
+                      </label>
+                    )}
+                  </div>
+
+                  {/* Date Range Filter */}
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium text-muted-foreground flex items-center gap-2 font-semibold">
+                      <Calendar className="w-4 h-4" /> Date Range
+                    </label>
+                    <div className="grid grid-cols-1 gap-2">
+                      <div className="space-y-1">
+                        <span className="text-[11px] text-muted-foreground">From Date</span>
+                        <input
+                          type="date"
+                          className="w-full bg-glass border border-glass-border rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500/50"
+                          value={multiInOutStartDate}
+                          onChange={(e) => setMultiInOutStartDate(e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <span className="text-[11px] text-muted-foreground">To Date</span>
+                        <input
+                          type="date"
+                          className="w-full bg-glass border border-glass-border rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500/50"
+                          value={multiInOutEndDate}
+                          onChange={(e) => setMultiInOutEndDate(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Employee IDs Vertical List with Selection Order */}
+                  <div className="space-y-2">
+                    <div className="flex justify-between items-center">
+                      <label className="text-sm font-medium text-muted-foreground flex items-center gap-2 font-semibold">
+                        <User className="w-4 h-4" /> Employee IDs
+                      </label>
+                      {availableEmployees.length > 0 && (
+                        <div className="flex items-center gap-2">
+                          {selectedEmployeesInOut.length > 0 && (
+                            <button
+                              onClick={clearMultiInOutEmployees}
+                              className="text-[10px] text-rose-400 hover:text-rose-300 font-bold uppercase tracking-wider"
+                            >
+                              Clear
+                            </button>
+                          )}
+                          <button
+                            onClick={selectAllMultiInOutEmployees}
+                            className="text-[10px] text-indigo-400 hover:text-indigo-300 font-bold uppercase tracking-wider"
+                          >
+                            {selectedEmployeesInOut.length === availableEmployees.length ? "Deselect All" : "Select All"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {availableEmployees.length > 0 && (
+                      <div className="relative">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                        <input
+                          type="text"
+                          placeholder="Search ID..."
+                          className="w-full bg-glass border border-glass-border rounded-xl pl-9 pr-4 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500/50 transition-all"
+                          value={multiInOutSearch}
+                          onChange={(e) => setMultiInOutSearch(e.target.value)}
+                        />
+                      </div>
+                    )}
+
+                    <div className="bg-glass border border-glass-border rounded-xl p-2 max-h-96 overflow-y-auto custom-scrollbar">
+                      {availableEmployees.length > 0 ? (
+                        <div className="flex flex-col gap-1">
+                          {availableEmployees
+                            .filter(id => id.toLowerCase().includes(multiInOutSearch.toLowerCase()))
+                            .map(id => {
+                              const orderIndex = selectedEmployeesInOut.indexOf(id);
+                              const isSelected = orderIndex !== -1;
+                              return (
+                                <label
+                                  key={id}
+                                  className={cn(
+                                    "flex items-center gap-2.5 p-2 rounded-lg cursor-pointer transition-colors group",
+                                    isSelected ? "bg-indigo-500/15 border border-indigo-500/30" : "hover:bg-white/5 border border-transparent"
+                                  )}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    className="accent-indigo-500 w-4 h-4 rounded border-glass-border bg-glass"
+                                    checked={isSelected}
+                                    onChange={() => toggleMultiInOutEmployee(id)}
+                                  />
+                                  {isSelected ? (
+                                    <span className="text-sm font-mono font-bold text-indigo-300">
+                                      {orderIndex + 1}. ID {id}
+                                    </span>
+                                  ) : (
+                                    <span className="text-sm font-mono text-muted-foreground group-hover:text-white transition-colors">
+                                      ID: {id}
+                                    </span>
+                                  )}
+                                </label>
+                              );
+                            })}
+                          {availableEmployees.filter(id => id.toLowerCase().includes(multiInOutSearch.toLowerCase())).length === 0 && (
+                            <div className="py-4 text-center">
+                              <p className="text-xs text-muted-foreground italic">No IDs match your search</p>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="text-center py-4">
+                          <p className="text-xs text-muted-foreground italic">Upload a file to see IDs</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Results Area */}
+            <div className="lg:col-span-3 space-y-6">
+              {multiInOutReports.length === 0 ? (
+                <div className="h-full min-h-[400px] glass-morphism rounded-3xl flex flex-col items-center justify-center text-center p-8 border-dashed border-2">
+                  <Clock className="w-16 h-16 text-muted-foreground/30 mb-4" />
+                  <h3 className="text-xl font-medium text-muted-foreground">
+                    {availableEmployees.length === 0 ? "Upload Attendance File" : "Select Employees & Date Range"}
+                  </h3>
+                  <p className="text-sm text-muted-foreground/60 max-w-sm mt-2">
+                    {availableEmployees.length > 0
+                      ? "Tick Employee IDs on the left in the order you want them to appear, and choose your From / To dates."
+                      : "Please upload the biometric .dat file to view employee IDs."}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  {/* Top Summary & Download Bar */}
+                  <div className="glass-morphism rounded-3xl p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                    <div className="space-y-2">
+                      <h3 className="text-xl font-semibold">Multi-Employee In/Out Times</h3>
+                      <p className="text-xs text-muted-foreground">
+                        Showing {multiInOutReports.length} employee(s) from <span className="font-mono text-white">{multiInOutStartDate}</span> to <span className="font-mono text-white">{multiInOutEndDate}</span>
+                      </p>
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {multiInOutReports.map(({ order, employeeId: empId }) => (
+                          <span
+                            key={empId}
+                            className="text-xs font-mono font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2.5 py-0.5 rounded-full"
+                          >
+                            {order}. ID {empId}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <button
+                      onClick={downloadMultiInOutExcel}
+                      className="flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold px-5 py-3 rounded-xl shadow-lg transition-all text-sm shrink-0"
+                    >
+                      <Download className="w-4 h-4" />
+                      Download Excel
+                    </button>
+                  </div>
+
+                  {/* Vertically Stacked Employee Tables in Selection Order */}
+                  {multiInOutReports.map(({ order, employeeId: empId, report }) => (
+                    <div key={empId} className="glass-morphism rounded-3xl overflow-hidden">
+                      <div className="px-6 py-4 border-b border-glass-border bg-white/5 flex flex-wrap justify-between items-center gap-2">
+                        <div className="flex items-center gap-3">
+                          <span className="bg-indigo-600 text-white font-mono font-bold text-xs px-2.5 py-1 rounded-lg">
+                            #{order}
+                          </span>
+                          <h4 className="text-lg font-bold font-mono">
+                            {order}. ID {empId}
+                          </h4>
+                        </div>
+                        <div className="text-xs text-muted-foreground font-mono">
+                          Present: <span className="text-emerald-400 font-bold">{report.summary.totalDaysWithRecords}</span> / {report.summary.totalDays} days
+                        </div>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr className="bg-white/5 text-muted-foreground text-[10px] uppercase tracking-wider">
+                              <th className="px-6 py-3 font-semibold">In Date</th>
+                              <th className="px-6 py-3 font-semibold">In Time</th>
+                              <th className="px-6 py-3 font-semibold">Out Time</th>
+                              <th className="px-6 py-3 font-semibold">Out Date</th>
+                              <th className="px-6 py-3 font-semibold">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-glass-border">
+                            {report.dailyRecords.map((r) => {
+                              const inDate = r.inTime !== "-" && r.inDateTime ? formatYMD(r.inDateTime) : r.date;
+                              const outDate = r.outTime !== "-" && r.outDateTime ? formatYMD(r.outDateTime) : "-";
+                              return (
+                                <tr key={r.date} className="hover:bg-white/5 transition-colors">
+                                  <td className="px-6 py-3 font-mono text-sm">{inDate}</td>
+                                  <td className="px-6 py-3 font-mono text-sm text-emerald-400 font-medium">
+                                    {r.inTime !== "-" ? r.inTime : <span className="text-muted-foreground">-</span>}
+                                  </td>
+                                  <td className="px-6 py-3 font-mono text-sm text-sky-400 font-medium">
+                                    {r.outTime !== "-" ? r.outTime : <span className="text-muted-foreground">-</span>}
+                                  </td>
+                                  <td className="px-6 py-3 font-mono text-sm">
+                                    {outDate !== "-" ? (
+                                      <span className={r.isNextDayOut ? "text-amber-400 font-semibold" : ""}>
+                                        {outDate}
+                                      </span>
+                                    ) : (
+                                      <span className="text-muted-foreground">-</span>
+                                    )}
+                                  </td>
+                                  <td className="px-6 py-3">
+                                    <span
+                                      className={cn(
+                                        "text-[10px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider",
+                                        r.status === "NORMAL" && "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30",
+                                        r.status === "ABSENT" && "bg-white/5 text-muted-foreground border border-white/10",
+                                        r.status === "OUT MISSING" && "bg-rose-500/15 text-rose-400 border border-rose-500/30",
+                                        r.status === "NO IN RECORD" && "bg-amber-500/15 text-amber-400 border border-amber-500/30"
+                                      )}
+                                    >
+                                      {r.status}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
