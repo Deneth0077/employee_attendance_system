@@ -20,9 +20,11 @@ import {
   Settings,
   Users,
   LayoutGrid,
-  List
+  List,
+  FileSpreadsheet
 } from "lucide-react";
 import { analyzeAttendance, analyzeAttendanceRange, getEmployeeIds } from "@/lib/attendance";
+import { inspectUploadedExcel, compareAndFillWorkbook } from "@/lib/excelCompare";
 import { Parser } from "json2csv";
 import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
@@ -145,6 +147,15 @@ export default function Home() {
   const [multiInOutSearch, setMultiInOutSearch] = useState("");
   const [multiInOutViewMode, setMultiInOutViewMode] = useState("list"); // "list" | "card"
   const [activeMultiInOutCardId, setActiveMultiInOutCardId] = useState(null);
+
+  // Excel Compare & Fill States
+  const [compareWorkbook, setCompareWorkbook] = useState(null);
+  const [compareFileName, setCompareFileName] = useState("");
+  const [compareSheetName, setCompareSheetName] = useState("");
+  const [compareInspection, setCompareInspection] = useState(null);
+  const [compareColMap, setCompareColMap] = useState({ empNo: -1, inDate: -1, inTime: -1, outTime: -1, outDate: -1 });
+  const [compareResult, setCompareResult] = useState(null);
+  const [compareError, setCompareError] = useState("");
 
   // AI Auditor States
   const [userApiKey, setUserApiKey] = useState(() => (typeof window !== "undefined" ? localStorage.getItem("gemini_api_key") || "" : ""));
@@ -400,6 +411,95 @@ export default function Home() {
     XLSX.utils.book_append_sheet(wb, ws, "Multi_Employee_InOut");
     const fileName = `Multi_Employee_InOut_${multiInOutStartDate}_to_${multiInOutEndDate}.xlsx`;
     XLSX.writeFile(wb, fileName);
+  };
+
+  // Excel Compare & Fill Helpers
+  const handleCompareExcelUpload = async (e) => {
+    const uploadedFile = e.target.files[0];
+    if (!uploadedFile) return;
+
+    setCompareError("");
+    setCompareResult(null);
+    setCompareFileName(uploadedFile.name);
+
+    try {
+      const buffer = await uploadedFile.arrayBuffer();
+      const wb = XLSX.read(buffer, { type: "array" });
+      setCompareWorkbook(wb);
+
+      const firstSheet = wb.SheetNames[0];
+      setCompareSheetName(firstSheet);
+      const info = inspectUploadedExcel(wb, firstSheet);
+      setCompareInspection(info);
+      if (info) {
+        setCompareColMap(info.colMap);
+      }
+    } catch (err) {
+      console.error("Excel upload error:", err);
+      setCompareError("Could not read the uploaded Excel file. Please check the format.");
+    }
+  };
+
+  const handleCompareSheetChange = (sheetName) => {
+    setCompareSheetName(sheetName);
+    setCompareResult(null);
+    setCompareError("");
+    if (compareWorkbook) {
+      const info = inspectUploadedExcel(compareWorkbook, sheetName);
+      setCompareInspection(info);
+      if (info) {
+        setCompareColMap(info.colMap);
+      }
+    }
+  };
+
+  const runExcelCompare = () => {
+    setCompareError("");
+    if (!fileText) {
+      setCompareError("Please upload the biometric .dat log file first.");
+      return;
+    }
+    if (!compareWorkbook || !compareSheetName || !compareInspection) {
+      setCompareError("Please upload your Excel file first.");
+      return;
+    }
+    if (!multiInOutStartDate || !multiInOutEndDate) {
+      setCompareError("Please select From Date and To Date.");
+      return;
+    }
+    if (
+      compareColMap.empNo === -1 ||
+      compareColMap.inDate === -1 ||
+      compareColMap.inTime === -1 ||
+      compareColMap.outTime === -1 ||
+      compareColMap.outDate === -1
+    ) {
+      setCompareError("Please map all 5 columns (Emp No, In Date, In Time, Out Time, Out Date).");
+      return;
+    }
+
+    try {
+      const res = compareAndFillWorkbook({
+        workbook: compareWorkbook,
+        sheetName: compareSheetName,
+        headerRowIndex: compareInspection.headerRowIndex,
+        colMap: compareColMap,
+        fileText,
+        startDate: multiInOutStartDate,
+        endDate: multiInOutEndDate,
+        toleranceMinutes: 2
+      });
+      setCompareResult(res);
+    } catch (err) {
+      console.error("Compare failed:", err);
+      setCompareError(err.message || "An error occurred during comparison.");
+    }
+  };
+
+  const downloadComparedExcel = () => {
+    if (!compareResult?.outWorkbook) return;
+    const baseName = compareFileName ? compareFileName.replace(/\.(xlsx|xls)$/i, "") : "Attendance";
+    XLSX.writeFile(compareResult.outWorkbook, `${baseName}_Compared_Filled.xlsx`);
   };
 
   const handleAddSingleId = () => {
@@ -1162,6 +1262,18 @@ export default function Home() {
             >
               <Users className="w-4 h-4" />
               Multi-Employee In/Out
+            </button>
+            <button
+              onClick={() => setActiveTab("excel-compare")}
+              className={cn(
+                "px-5 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-2",
+                activeTab === "excel-compare"
+                  ? "bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-900/20"
+                  : "text-muted-foreground hover:text-white hover:bg-white/5"
+              )}
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              Excel Compare & Fill
             </button>
           </div>
         </div>
@@ -2448,6 +2560,293 @@ export default function Home() {
 
                     return multiInOutReports.map((item) => renderEmployeeTable(item));
                   })()}
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+
+        {activeTab === "excel-compare" && (
+          <motion.div
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 15 }}
+            className="grid grid-cols-1 lg:grid-cols-4 gap-8"
+          >
+            {/* Left Controls */}
+            <div className="lg:col-span-1 space-y-6">
+              <div className="glass-morphism rounded-3xl p-6 space-y-5">
+                <h2 className="text-xl font-semibold flex items-center gap-2">
+                  <FileSpreadsheet className="w-5 h-5 text-indigo-400" />
+                  Compare Setup
+                </h2>
+
+                {/* 1. Biometric .dat File */}
+                <div className="space-y-1">
+                  <label className="text-sm font-medium text-muted-foreground font-semibold">1. Biometric Log (.dat)</label>
+                  {file ? (
+                    <div className="bg-glass border border-glass-border rounded-2xl p-3.5 flex items-center gap-3">
+                      <FileText className="w-7 h-7 text-indigo-400 shrink-0" />
+                      <div className="flex-1 overflow-hidden">
+                        <p className="text-xs font-medium truncate">{file.name}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {availableEmployees.length} employees loaded
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <label className="flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-glass-border rounded-2xl cursor-pointer hover:bg-glass transition-colors">
+                      <Upload className="w-6 h-6 mb-1 text-muted-foreground" />
+                      <p className="text-xs text-muted-foreground">Upload .dat file</p>
+                      <input type="file" className="hidden" onChange={handleFileUpload} />
+                    </label>
+                  )}
+                </div>
+
+                {/* 2. Date Range */}
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-muted-foreground flex items-center gap-2 font-semibold">
+                    <Calendar className="w-4 h-4" /> 2. Date Range
+                  </label>
+                  <div className="grid grid-cols-1 gap-2">
+                    <div className="space-y-1">
+                      <span className="text-[11px] text-muted-foreground">From Date</span>
+                      <input
+                        type="date"
+                        className="w-full bg-glass border border-glass-border rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500/50"
+                        value={multiInOutStartDate}
+                        onChange={(e) => {
+                          setMultiInOutStartDate(e.target.value);
+                          setCompareResult(null);
+                        }}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-[11px] text-muted-foreground">To Date</span>
+                      <input
+                        type="date"
+                        className="w-full bg-glass border border-glass-border rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500/50"
+                        value={multiInOutEndDate}
+                        onChange={(e) => {
+                          setMultiInOutEndDate(e.target.value);
+                          setCompareResult(null);
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Upload User Excel File */}
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-muted-foreground font-semibold">3. Your Excel File (.xlsx)</label>
+                  <label className="flex flex-col items-center justify-center w-full h-28 border-2 border-dashed border-indigo-500/40 rounded-2xl cursor-pointer hover:bg-indigo-500/10 transition-colors p-3 text-center">
+                    <Upload className="w-6 h-6 mb-1.5 text-indigo-400" />
+                    <p className="text-xs font-medium truncate max-w-full">
+                      {compareFileName || "Click to upload your Excel"}
+                    </p>
+                    <p className="text-[10px] text-muted-foreground mt-0.5">.xlsx or .xls</p>
+                    <input type="file" accept=".xlsx,.xls" className="hidden" onChange={handleCompareExcelUpload} />
+                  </label>
+                </div>
+
+                {/* Sheet Selector */}
+                {compareWorkbook && compareWorkbook.SheetNames.length > 1 && (
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground">Select Sheet</label>
+                    <select
+                      className="w-full bg-glass border border-glass-border rounded-xl px-3 py-2 text-xs focus:outline-none"
+                      value={compareSheetName}
+                      onChange={(e) => handleCompareSheetChange(e.target.value)}
+                    >
+                      {compareWorkbook.SheetNames.map((name) => (
+                        <option key={name} value={name} className="bg-[#0f0f0f]">
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Column Mapping */}
+                {compareInspection && compareInspection.headers.length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-glass-border">
+                    <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                      Column Mapping
+                    </label>
+                    {[
+                      { key: "empNo", label: "Emp No" },
+                      { key: "inDate", label: "In Date" },
+                      { key: "inTime", label: "In Time" },
+                      { key: "outTime", label: "Out Time" },
+                      { key: "outDate", label: "Out Date" }
+                    ].map(({ key, label }) => (
+                      <div key={key} className="flex items-center justify-between gap-2">
+                        <span className="text-xs text-muted-foreground w-20 shrink-0">{label}</span>
+                        <select
+                          className="flex-1 bg-glass border border-glass-border rounded-lg px-2 py-1.5 text-xs focus:outline-none"
+                          value={compareColMap[key]}
+                          onChange={(e) => {
+                            setCompareColMap((prev) => ({ ...prev, [key]: parseInt(e.target.value, 10) }));
+                            setCompareResult(null);
+                          }}
+                        >
+                          <option value={-1} className="bg-[#0f0f0f]">-- Select --</option>
+                          {compareInspection.headers.map((h, idx) => (
+                            <option key={idx} value={idx} className="bg-[#0f0f0f]">
+                              {h ? String(h) : `Col ${idx + 1}`}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Detected Employee IDs */}
+                {compareInspection && compareInspection.detectedEmpIds.length > 0 && (
+                  <div className="space-y-1.5 pt-2 border-t border-glass-border">
+                    <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                      Detected Emp IDs ({compareInspection.detectedEmpIds.length})
+                    </span>
+                    <div className="flex flex-wrap gap-1 max-h-28 overflow-y-auto custom-scrollbar">
+                      {compareInspection.detectedEmpIds.map((id) => (
+                        <span
+                          key={id}
+                          className="text-[11px] font-mono bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-md"
+                        >
+                          {id}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {compareError && (
+                  <div className="bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs rounded-xl p-3 flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{compareError}</span>
+                  </div>
+                )}
+
+                <button
+                  onClick={runExcelCompare}
+                  className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold py-3 rounded-xl shadow-lg transition-all text-sm"
+                >
+                  Compare & Fill Excel
+                </button>
+              </div>
+            </div>
+
+            {/* Right Results Area */}
+            <div className="lg:col-span-3 space-y-6">
+              {!compareResult ? (
+                <div className="h-full min-h-[420px] glass-morphism rounded-3xl flex flex-col items-center justify-center text-center p-8 border-dashed border-2">
+                  <FileSpreadsheet className="w-16 h-16 text-muted-foreground/30 mb-4" />
+                  <h3 className="text-xl font-medium text-muted-foreground">Excel Compare & Fill</h3>
+                  <p className="text-sm text-muted-foreground/60 max-w-md mt-2">
+                    Upload your biometric .dat file and your Excel sheet on the left, then click{" "}
+                    <span className="text-indigo-400 font-semibold">Compare & Fill Excel</span>.
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-4 mt-6 text-xs">
+                    <span className="flex items-center gap-2 bg-yellow-400/15 text-yellow-300 border border-yellow-400/30 px-3 py-1.5 rounded-full">
+                      <span className="w-3 h-3 rounded-full bg-yellow-400 inline-block" />
+                      Yellow: Matched (±2 min)
+                    </span>
+                    <span className="flex items-center gap-2 bg-pink-400/15 text-pink-300 border border-pink-400/30 px-3 py-1.5 rounded-full">
+                      <span className="w-3 h-3 rounded-full bg-pink-400 inline-block" />
+                      Pink: Missing / Auto-Filled
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  {/* Summary & Download Bar */}
+                  <div className="glass-morphism rounded-3xl p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                    <div>
+                      <h3 className="text-xl font-semibold">Comparison Complete</h3>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {compareResult.stats.detectedEmployees.length} employee(s) checked against {multiInOutStartDate} to {multiInOutEndDate}
+                      </p>
+                    </div>
+                    <button
+                      onClick={downloadComparedExcel}
+                      className="flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold px-5 py-3 rounded-xl shadow-lg transition-all text-sm shrink-0"
+                    >
+                      <Download className="w-4 h-4" />
+                      Download Updated Excel
+                    </button>
+                  </div>
+
+                  {/* Stats Cards */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="glass-morphism rounded-2xl p-5 border border-yellow-400/30 bg-yellow-400/5">
+                      <p className="text-xs text-yellow-300/80 uppercase font-bold">Matched (Yellow)</p>
+                      <p className="text-3xl font-bold font-mono text-yellow-300 mt-1">
+                        {compareResult.stats.matchedYellow}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground mt-1">Same In/Out within ±2 min</p>
+                    </div>
+                    <div className="glass-morphism rounded-2xl p-5 border border-pink-400/30 bg-pink-400/5">
+                      <p className="text-xs text-pink-300/80 uppercase font-bold">Filled Rows (Pink)</p>
+                      <p className="text-3xl font-bold font-mono text-pink-300 mt-1">
+                        {compareResult.stats.filledExistingPink}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground mt-1">Existing rows with missing times</p>
+                    </div>
+                    <div className="glass-morphism rounded-2xl p-5 border border-pink-400/30 bg-pink-400/5">
+                      <p className="text-xs text-pink-300/80 uppercase font-bold">Added Rows (Pink)</p>
+                      <p className="text-3xl font-bold font-mono text-pink-300 mt-1">
+                        {compareResult.stats.addedNewPink}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground mt-1">Missing dates added to Excel</p>
+                    </div>
+                  </div>
+
+                  {/* Changes Preview Table */}
+                  <div className="glass-morphism rounded-3xl overflow-hidden">
+                    <div className="px-6 py-4 border-b border-glass-border bg-white/5 flex justify-between items-center">
+                      <h4 className="text-base font-semibold">Highlighted Cells Preview</h4>
+                      <span className="text-xs text-muted-foreground font-mono">
+                        {compareResult.stats.details.length} row(s) highlighted
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto max-h-[500px] overflow-y-auto custom-scrollbar">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-white/5 text-muted-foreground text-[10px] uppercase tracking-wider">
+                            <th className="px-6 py-3 font-semibold">Emp No</th>
+                            <th className="px-6 py-3 font-semibold">In Date</th>
+                            <th className="px-6 py-3 font-semibold">In Time</th>
+                            <th className="px-6 py-3 font-semibold">Out Time</th>
+                            <th className="px-6 py-3 font-semibold">Out Date</th>
+                            <th className="px-6 py-3 font-semibold">Highlight</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-glass-border">
+                          {compareResult.stats.details.map((d, i) => (
+                            <tr key={`${d.empId}-${d.date}-${i}`} className="hover:bg-white/5 transition-colors">
+                              <td className="px-6 py-3 font-mono text-sm font-bold">{d.empId}</td>
+                              <td className="px-6 py-3 font-mono text-sm">{d.date}</td>
+                              <td className="px-6 py-3 font-mono text-sm">{d.inTime}</td>
+                              <td className="px-6 py-3 font-mono text-sm">{d.outTime}</td>
+                              <td className="px-6 py-3 font-mono text-sm">{d.outDate}</td>
+                              <td className="px-6 py-3">
+                                {d.type === "matched" ? (
+                                  <span className="text-[10px] font-bold px-2.5 py-1 rounded-full uppercase bg-yellow-400/20 text-yellow-300 border border-yellow-400/40">
+                                    Yellow (Matched)
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] font-bold px-2.5 py-1 rounded-full uppercase bg-pink-400/20 text-pink-300 border border-pink-400/40">
+                                    Pink ({d.type === "filled" ? "Filled" : "Added"})
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
