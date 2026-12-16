@@ -284,6 +284,13 @@ export function compareAndFillWorkbook({
     lastRowByEmp.set(empId, r);
 
     const userInYMD = colMap.inDate !== -1 ? normalizeDateToYMD(row[colMap.inDate]) : null;
+    if (colMap.inDate !== -1 && typeof row[colMap.inDate] === "number" && userInYMD) {
+      row[colMap.inDate] = formatExcelMDY(userInYMD);
+    }
+    const rawOutYMD = colMap.outDate !== -1 ? normalizeDateToYMD(row[colMap.outDate]) : null;
+    if (colMap.outDate !== -1 && typeof row[colMap.outDate] === "number" && rawOutYMD) {
+      row[colMap.outDate] = formatExcelMDY(rawOutYMD);
+    }
     if (!userInYMD) continue;
 
     const key = `${empId}__${userInYMD}`;
@@ -294,7 +301,7 @@ export function compareAndFillWorkbook({
 
     const userInMins = colMap.inTime !== -1 ? parseTimeToMinutes(row[colMap.inTime]) : null;
     const userOutMins = colMap.outTime !== -1 ? parseTimeToMinutes(row[colMap.outTime]) : null;
-    const userOutYMD = colMap.outDate !== -1 ? normalizeDateToYMD(row[colMap.outDate]) : null;
+    const userOutYMD = rawOutYMD;
 
     const isUserMissing = userInMins === null || userOutMins === null || !userOutYMD;
 
@@ -319,6 +326,8 @@ export function compareAndFillWorkbook({
       const outDateMatch = bio.outYMD !== null && userOutYMD === bio.outYMD;
 
       if (inTimeMatch && outTimeMatch && outDateMatch) {
+        if (colMap.inDate !== -1) row[colMap.inDate] = formatExcelMDY(userInYMD);
+        if (colMap.outDate !== -1) row[colMap.outDate] = formatExcelMDY(userOutYMD);
         rowColors.set(r, "yellow");
         stats.matchedYellow++;
         stats.details.push({
@@ -333,53 +342,79 @@ export function compareAndFillWorkbook({
     }
   }
 
-  // 4. Insert missing biometric rows for each employee in order
-  // Build a new AOA inserting missing rows right after each employee's last existing row
+  // 4. Insert missing biometric rows for each employee in chronological date order
   const additionsByEmp = new Map();
   empOrder.forEach((empId) => {
     const records = bioListByEmp.get(empId) || [];
-    const missing = records.filter((rec) => !usedKeys.has(`${empId}__${rec.inYMD}`));
+    const missing = records
+      .filter((rec) => !usedKeys.has(`${empId}__${rec.inYMD}`))
+      .sort((a, b) => a.inYMD.localeCompare(b.inYMD));
     if (missing.length > 0) {
       additionsByEmp.set(empId, missing);
     }
   });
 
+  const pushMissingBioRow = (empId, bio) => {
+    const newRow = Array(headerLen).fill("");
+    if (colMap.empNo !== -1) newRow[colMap.empNo] = empId;
+    if (colMap.inDate !== -1) newRow[colMap.inDate] = bio.inDateDisplay;
+    if (colMap.inTime !== -1) newRow[colMap.inTime] = bio.inTimeDisplay;
+    if (colMap.outTime !== -1) newRow[colMap.outTime] = bio.outTimeDisplay;
+    if (colMap.outDate !== -1) newRow[colMap.outDate] = bio.outDateDisplay;
+
+    const addedIdx = newAoa.length;
+    newAoa.push(newRow);
+    newRowColors.set(addedIdx, "pink");
+    stats.addedNewPink++;
+    stats.details.push({
+      empId,
+      date: bio.inDateDisplay,
+      type: "added",
+      inTime: bio.inTimeDisplay,
+      outTime: bio.outTimeDisplay,
+      outDate: bio.outDateDisplay
+    });
+  };
+
   const newAoa = [];
   const newRowColors = new Map();
+  let insertSeenEmp = "";
 
   for (let r = 0; r < aoa.length; r++) {
+    if (r <= headerRowIndex) {
+      newAoa.push(aoa[r]);
+      continue;
+    }
+
+    const row = aoa[r] || [];
+    const rawEmp = colMap.empNo !== -1 ? String(row[colMap.empNo] ?? "").trim() : "";
+    const cleanedEmp = rawEmp.replace(/^ID\s*:?\s*/i, "").trim();
+    const empId = cleanedEmp && cleanedEmp !== "-" ? cleanedEmp : insertSeenEmp;
+    if (cleanedEmp && cleanedEmp !== "-") insertSeenEmp = cleanedEmp;
+
+    const rowInYMD = colMap.inDate !== -1 ? normalizeDateToYMD(row[colMap.inDate]) : null;
+
+    // Insert any missing dates for this employee that come BEFORE this row's date
+    if (empId && rowInYMD && additionsByEmp.has(empId)) {
+      const queue = additionsByEmp.get(empId);
+      while (queue.length > 0 && queue[0].inYMD < rowInYMD) {
+        pushMissingBioRow(empId, queue.shift());
+      }
+      if (queue.length === 0) additionsByEmp.delete(empId);
+    }
+
     const targetIdx = newAoa.length;
-    newAoa.push(aoa[r]);
+    newAoa.push(row);
     if (rowColors.has(r)) {
       newRowColors.set(targetIdx, rowColors.get(r));
     }
 
-    // Check if this is the last row for any employee that has missing rows to append
-    for (const [empId, lastR] of lastRowByEmp.entries()) {
-      if (lastR === r && additionsByEmp.has(empId)) {
-        const missingList = additionsByEmp.get(empId);
-        missingList.forEach((bio) => {
-          const newRow = Array(headerLen).fill("");
-          if (colMap.empNo !== -1) newRow[colMap.empNo] = empId;
-          if (colMap.inDate !== -1) newRow[colMap.inDate] = bio.inDateDisplay;
-          if (colMap.inTime !== -1) newRow[colMap.inTime] = bio.inTimeDisplay;
-          if (colMap.outTime !== -1) newRow[colMap.outTime] = bio.outTimeDisplay;
-          if (colMap.outDate !== -1) newRow[colMap.outDate] = bio.outDateDisplay;
-
-          const addedIdx = newAoa.length;
-          newAoa.push(newRow);
-          newRowColors.set(addedIdx, "pink");
-          stats.addedNewPink++;
-          stats.details.push({
-            empId,
-            date: bio.inDateDisplay,
-            type: "added",
-            inTime: bio.inTimeDisplay,
-            outTime: bio.outTimeDisplay,
-            outDate: bio.outDateDisplay
-          });
-        });
-        additionsByEmp.delete(empId);
+    // After the last existing row of this employee, append any remaining missing dates (> last row date)
+    for (const [eId, lastR] of lastRowByEmp.entries()) {
+      if (lastR === r && additionsByEmp.has(eId)) {
+        const remaining = additionsByEmp.get(eId);
+        remaining.forEach((bio) => pushMissingBioRow(eId, bio));
+        additionsByEmp.delete(eId);
       }
     }
   }
