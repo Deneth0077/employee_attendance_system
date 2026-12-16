@@ -18,7 +18,9 @@ import {
   Search,
   Sparkles,
   Settings,
-  Users
+  Users,
+  LayoutGrid,
+  List
 } from "lucide-react";
 import { analyzeAttendance, analyzeAttendanceRange, getEmployeeIds } from "@/lib/attendance";
 import { Parser } from "json2csv";
@@ -141,6 +143,8 @@ export default function Home() {
   const [multiInOutStartDate, setMultiInOutStartDate] = useState("");
   const [multiInOutEndDate, setMultiInOutEndDate] = useState("");
   const [multiInOutSearch, setMultiInOutSearch] = useState("");
+  const [multiInOutViewMode, setMultiInOutViewMode] = useState("list"); // "list" | "card"
+  const [activeMultiInOutCardId, setActiveMultiInOutCardId] = useState(null);
 
   // AI Auditor States
   const [userApiKey, setUserApiKey] = useState(() => (typeof window !== "undefined" ? localStorage.getItem("gemini_api_key") || "" : ""));
@@ -2239,90 +2243,203 @@ export default function Home() {
                         ))}
                       </div>
                     </div>
-                    <button
-                      onClick={downloadMultiInOutExcel}
-                      className="flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold px-5 py-3 rounded-xl shadow-lg transition-all text-sm shrink-0"
-                    >
-                      <Download className="w-4 h-4" />
-                      Download Excel
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div className="bg-glass border border-glass-border p-1 rounded-xl flex gap-1">
+                        <button
+                          onClick={() => setMultiInOutViewMode("list")}
+                          className={cn(
+                            "px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5",
+                            multiInOutViewMode === "list"
+                              ? "bg-indigo-600 text-white shadow"
+                              : "text-muted-foreground hover:text-white hover:bg-white/5"
+                          )}
+                        >
+                          <List className="w-3.5 h-3.5" />
+                          List View
+                        </button>
+                        <button
+                          onClick={() => setMultiInOutViewMode("card")}
+                          className={cn(
+                            "px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5",
+                            multiInOutViewMode === "card"
+                              ? "bg-indigo-600 text-white shadow"
+                              : "text-muted-foreground hover:text-white hover:bg-white/5"
+                          )}
+                        >
+                          <LayoutGrid className="w-3.5 h-3.5" />
+                          Card View
+                        </button>
+                      </div>
+                      <button
+                        onClick={downloadMultiInOutExcel}
+                        className="flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold px-5 py-3 rounded-xl shadow-lg transition-all text-sm"
+                      >
+                        <Download className="w-4 h-4" />
+                        Download Excel
+                      </button>
+                    </div>
                   </div>
 
-                  {/* Vertically Stacked Employee Tables in Selection Order */}
-                  {multiInOutReports.map(({ order, employeeId: empId, report }) => (
-                    <div key={empId} className="glass-morphism rounded-3xl overflow-hidden">
-                      <div className="px-6 py-4 border-b border-glass-border bg-white/5 flex flex-wrap justify-between items-center gap-2">
-                        <div className="flex items-center gap-3">
-                          <span className="bg-indigo-600 text-white font-mono font-bold text-xs px-2.5 py-1 rounded-lg">
-                            #{order}
-                          </span>
-                          <h4 className="text-lg font-bold font-mono">
-                            {order}. ID {empId}
-                          </h4>
+                  {(() => {
+                    const renderEmployeeTable = ({ order, employeeId: empId, report }) => (
+                      <div key={empId} className="glass-morphism rounded-3xl overflow-hidden">
+                        <div className="px-6 py-4 border-b border-glass-border bg-white/5 flex flex-wrap justify-between items-center gap-2">
+                          <div className="flex items-center gap-3">
+                            <span className="bg-indigo-600 text-white font-mono font-bold text-xs px-2.5 py-1 rounded-lg">
+                              #{order}
+                            </span>
+                            <h4 className="text-lg font-bold font-mono">
+                              {order}. ID {empId}
+                            </h4>
+                          </div>
+                          <div className="text-xs text-muted-foreground font-mono">
+                            Present: <span className="text-emerald-400 font-bold">{report.summary.totalDaysWithRecords}</span> / {report.summary.totalDays} days
+                          </div>
                         </div>
-                        <div className="text-xs text-muted-foreground font-mono">
-                          Present: <span className="text-emerald-400 font-bold">{report.summary.totalDaysWithRecords}</span> / {report.summary.totalDays} days
-                        </div>
-                      </div>
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
-                          <thead>
-                            <tr className="bg-white/5 text-muted-foreground text-[10px] uppercase tracking-wider">
-                              <th className="px-6 py-4 font-semibold">Date</th>
-                              <th className="px-6 py-4 font-semibold">IN Time</th>
-                              <th className="px-6 py-4 font-semibold">OUT Time</th>
-                              <th className="px-6 py-4 font-semibold text-center">Scans</th>
-                              <th className="px-6 py-4 font-semibold text-center">Hours</th>
-                              <th className="px-6 py-4 font-semibold text-center">Net Hours</th>
-                              <th className="px-6 py-4 font-semibold">Status</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-glass-border">
-                            {report.dailyRecords.map((row) => (
-                              <tr key={row.date} className="hover:bg-white/5 transition-colors group">
-                                <td className="px-6 py-4 font-medium">
-                                  <div className="flex flex-col">
-                                    <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-tighter leading-none mb-1">
-                                      {new Date(row.date).toLocaleDateString('en-US', { weekday: 'short' })}
-                                    </span>
-                                    <span className="text-sm">{row.date}</span>
-                                  </div>
-                                </td>
-                                <td className="px-6 py-4 font-mono text-sm text-emerald-400">
-                                  {row.inTime}
-                                </td>
-                                <td className="px-6 py-4 font-mono text-sm text-amber-400">
-                                  <div className="flex items-center gap-1.5">
-                                    {row.outTime}
-                                    {row.isNextDayOut && (
-                                      <span title="Clocked out next day" className="text-xs">🌙</span>
-                                    )}
-                                  </div>
-                                </td>
-                                <td className="px-6 py-4 text-center">
-                                  <button
-                                    onClick={() => setSelectedDayLogs({ date: row.date, logs: row.logs })}
-                                    className="bg-white/10 hover:bg-indigo-500/20 text-indigo-400 px-3 py-1 rounded-lg text-xs font-bold transition-all border border-white/5 hover:border-indigo-500/30"
-                                  >
-                                    {row.scanCount}
-                                  </button>
-                                </td>
-                                <td className="px-6 py-4 font-semibold text-center text-sm">
-                                  {typeof row.totalHours === 'number' ? formatDuration(row.totalHours) : '--'}
-                                </td>
-                                <td className="px-6 py-4 font-semibold text-center text-sm">
-                                  {typeof row.netHours === 'number' ? formatDuration(row.netHours) : '--'}
-                                </td>
-                                <td className="px-6 py-4">
-                                  <StatusBadge status={row.status} />
-                                </td>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left border-collapse">
+                            <thead>
+                              <tr className="bg-white/5 text-muted-foreground text-[10px] uppercase tracking-wider">
+                                <th className="px-6 py-4 font-semibold">Date</th>
+                                <th className="px-6 py-4 font-semibold">IN Time</th>
+                                <th className="px-6 py-4 font-semibold">OUT Time</th>
+                                <th className="px-6 py-4 font-semibold text-center">Scans</th>
+                                <th className="px-6 py-4 font-semibold text-center">Hours</th>
+                                <th className="px-6 py-4 font-semibold text-center">Net Hours</th>
+                                <th className="px-6 py-4 font-semibold">Status</th>
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                            </thead>
+                            <tbody className="divide-y divide-glass-border">
+                              {report.dailyRecords.map((row) => (
+                                <tr key={row.date} className="hover:bg-white/5 transition-colors group">
+                                  <td className="px-6 py-4 font-medium">
+                                    <div className="flex flex-col">
+                                      <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-tighter leading-none mb-1">
+                                        {new Date(row.date).toLocaleDateString('en-US', { weekday: 'short' })}
+                                      </span>
+                                      <span className="text-sm">{row.date}</span>
+                                    </div>
+                                  </td>
+                                  <td className="px-6 py-4 font-mono text-sm text-emerald-400">
+                                    {row.inTime}
+                                  </td>
+                                  <td className="px-6 py-4 font-mono text-sm text-amber-400">
+                                    <div className="flex items-center gap-1.5">
+                                      {row.outTime}
+                                      {row.isNextDayOut && (
+                                        <span title="Clocked out next day" className="text-xs">🌙</span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td className="px-6 py-4 text-center">
+                                    <button
+                                      onClick={() => setSelectedDayLogs({ date: row.date, logs: row.logs })}
+                                      className="bg-white/10 hover:bg-indigo-500/20 text-indigo-400 px-3 py-1 rounded-lg text-xs font-bold transition-all border border-white/5 hover:border-indigo-500/30"
+                                    >
+                                      {row.scanCount}
+                                    </button>
+                                  </td>
+                                  <td className="px-6 py-4 font-semibold text-center text-sm">
+                                    {typeof row.totalHours === 'number' ? formatDuration(row.totalHours) : '--'}
+                                  </td>
+                                  <td className="px-6 py-4 font-semibold text-center text-sm">
+                                    {typeof row.netHours === 'number' ? formatDuration(row.netHours) : '--'}
+                                  </td>
+                                  <td className="px-6 py-4">
+                                    <StatusBadge status={row.status} />
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+
+                    if (multiInOutViewMode === "card") {
+                      const activeReport =
+                        multiInOutReports.find((r) => r.employeeId === activeMultiInOutCardId) || null;
+
+                      return (
+                        <div className="space-y-6">
+                          {/* Employee Cards Grid */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                            {multiInOutReports.map(({ order, employeeId: empId, report }) => {
+                              const isActive = activeMultiInOutCardId === empId;
+                              return (
+                                <button
+                                  key={empId}
+                                  type="button"
+                                  onClick={() =>
+                                    setActiveMultiInOutCardId((prev) => (prev === empId ? null : empId))
+                                  }
+                                  className={cn(
+                                    "text-left glass-morphism rounded-2xl p-5 transition-all border group cursor-pointer",
+                                    isActive
+                                      ? "border-indigo-500 bg-indigo-500/15 shadow-lg shadow-indigo-900/20"
+                                      : "border-glass-border hover:border-indigo-500/40 hover:bg-white/5"
+                                  )}
+                                >
+                                  <div className="flex items-center justify-between gap-2 mb-3">
+                                    <div className="flex items-center gap-2.5">
+                                      <span className="bg-indigo-600 text-white font-mono font-bold text-xs px-2.5 py-1 rounded-lg">
+                                        #{order}
+                                      </span>
+                                      <span className="text-base font-bold font-mono">
+                                        {order}. ID {empId}
+                                      </span>
+                                    </div>
+                                    <ChevronDown
+                                      className={cn(
+                                        "w-4 h-4 text-muted-foreground transition-transform",
+                                        isActive && "rotate-180 text-indigo-400"
+                                      )}
+                                    />
+                                  </div>
+                                  <div className="grid grid-cols-3 gap-2 text-center bg-black/20 rounded-xl p-2.5">
+                                    <div>
+                                      <p className="text-[10px] text-muted-foreground uppercase">Present</p>
+                                      <p className="text-sm font-bold text-emerald-400 font-mono">
+                                        {report.summary.totalDaysWithRecords}
+                                      </p>
+                                    </div>
+                                    <div>
+                                      <p className="text-[10px] text-muted-foreground uppercase">Absent</p>
+                                      <p className="text-sm font-bold text-muted-foreground font-mono">
+                                        {report.summary.totalAbsentDays}
+                                      </p>
+                                    </div>
+                                    <div>
+                                      <p className="text-[10px] text-muted-foreground uppercase">Missing</p>
+                                      <p className="text-sm font-bold text-rose-400 font-mono">
+                                        {report.summary.totalOutMissingDays}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <p className="text-[11px] text-indigo-400/80 mt-3 font-medium">
+                                    {isActive ? "Showing below — click to collapse" : "Click to view daily log"}
+                                  </p>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {/* Selected Card Table Below */}
+                          {activeReport ? (
+                            renderEmployeeTable(activeReport)
+                          ) : (
+                            <div className="glass-morphism rounded-3xl p-8 text-center border-dashed border-2 border-glass-border">
+                              <p className="text-sm text-muted-foreground">
+                                Click any employee card above to view their daily attendance log below.
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+
+                    return multiInOutReports.map((item) => renderEmployeeTable(item));
+                  })()}
                 </div>
               )}
             </div>
