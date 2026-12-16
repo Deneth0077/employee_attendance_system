@@ -38,6 +38,13 @@ export function formatExcelTime(timeStr) {
   return `${cleanHour}.${mm}`;
 }
 
+function formatMinutesToExcelTime(mins) {
+  if (mins === null || mins === undefined) return "-";
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `${h}.${String(m).padStart(2, "0")}`;
+}
+
 export function normalizeDateToYMD(val) {
   if (val === null || val === undefined || val === "" || val === "-") return null;
 
@@ -327,6 +334,8 @@ export function compareAndFillWorkbook({
 
       if (inTimeMatch && outTimeMatch && outDateMatch) {
         if (colMap.inDate !== -1) row[colMap.inDate] = formatExcelMDY(userInYMD);
+        if (colMap.inTime !== -1) row[colMap.inTime] = formatMinutesToExcelTime(userInMins);
+        if (colMap.outTime !== -1) row[colMap.outTime] = formatMinutesToExcelTime(userOutMins);
         if (colMap.outDate !== -1) row[colMap.outDate] = formatExcelMDY(userOutYMD);
         rowColors.set(r, "yellow");
         stats.matchedYellow++;
