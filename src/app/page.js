@@ -331,16 +331,33 @@ export default function Home() {
     });
   }, [fileText, selectedEmployeesInOut, multiInOutStartDate, multiInOutEndDate]);
 
+  const formatDMY = (dateOrStr) => {
+    if (!dateOrStr || dateOrStr === "-") return "-";
+    if (dateOrStr instanceof Date) {
+      const d = String(dateOrStr.getDate()).padStart(2, "0");
+      const m = String(dateOrStr.getMonth() + 1).padStart(2, "0");
+      const y = dateOrStr.getFullYear();
+      return `${d}/${m}/${y}`;
+    }
+    const parts = String(dateOrStr).split("-");
+    if (parts.length === 3) {
+      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+    return String(dateOrStr);
+  };
+
   const downloadMultiInOutExcel = () => {
     if (multiInOutReports.length === 0) return;
 
     const rows = [];
     multiInOutReports.forEach(({ order, employeeId: empId, report }) => {
       report.dailyRecords.forEach(r => {
-        const inDate = r.inTime !== "-" && r.inDateTime ? formatYMD(r.inDateTime) : r.date;
+        if (r.status === "ABSENT") return;
+
+        const inDate = r.inTime !== "-" && r.inDateTime ? formatDMY(r.inDateTime) : formatDMY(r.date);
         const inTime = r.inTime !== "-" ? r.inTime : "-";
         const outTime = r.outTime !== "-" ? r.outTime : "-";
-        const outDate = r.outTime !== "-" && r.outDateTime ? formatYMD(r.outDateTime) : "-";
+        const outDate = r.outTime !== "-" && r.outDateTime ? formatDMY(r.outDateTime) : "-";
 
         rows.push({
           "Order": order,
