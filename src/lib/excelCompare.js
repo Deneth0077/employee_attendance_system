@@ -428,6 +428,100 @@ export function compareAndFillWorkbook({
     }
   });
 
+  // 6. Build Categorized View sheet (Yellow first, Pink second)
+  const yellowDetails = stats.details.filter((d) => d.type === "matched");
+  const pinkDetails = stats.details.filter((d) => d.type !== "matched");
+
+  const catAoa = [];
+  const catRowMeta = []; // { rowIdx, kind: "section-yellow" | "section-pink" | "header" | "yellow" | "pink" }
+
+  // Yellow Section
+  catRowMeta.push({ rowIdx: catAoa.length, kind: "section-yellow" });
+  catAoa.push([`MATCHED RECORDS (YELLOW) - ${yellowDetails.length}`, "", "", "", "", ""]);
+  catRowMeta.push({ rowIdx: catAoa.length, kind: "header" });
+  catAoa.push(["Emp No", "In Date", "In Time", "Out Time", "Out Date", "Category"]);
+  if (yellowDetails.length === 0) {
+    catAoa.push(["No matched records", "", "", "", "", ""]);
+  } else {
+    yellowDetails.forEach((d) => {
+      catRowMeta.push({ rowIdx: catAoa.length, kind: "yellow" });
+      catAoa.push([d.empId, d.date, d.inTime, d.outTime, d.outDate, "Matched (Yellow)"]);
+    });
+  }
+
+  // Blank spacer
+  catAoa.push(["", "", "", "", "", ""]);
+
+  // Pink Section
+  catRowMeta.push({ rowIdx: catAoa.length, kind: "section-pink" });
+  catAoa.push([`MISSING / AUTO-FILLED RECORDS (PINK) - ${pinkDetails.length}`, "", "", "", "", ""]);
+  catRowMeta.push({ rowIdx: catAoa.length, kind: "header" });
+  catAoa.push(["Emp No", "In Date", "In Time", "Out Time", "Out Date", "Category"]);
+  if (pinkDetails.length === 0) {
+    catAoa.push(["No missing/filled records", "", "", "", "", ""]);
+  } else {
+    pinkDetails.forEach((d) => {
+      catRowMeta.push({ rowIdx: catAoa.length, kind: "pink" });
+      catAoa.push([
+        d.empId,
+        d.date,
+        d.inTime,
+        d.outTime,
+        d.outDate,
+        d.type === "filled" ? "Filled (Pink)" : "Added (Pink)"
+      ]);
+    });
+  }
+
+  const catWs = XLSX.utils.aoa_to_sheet(catAoa);
+  catWs["!cols"] = [
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 12 },
+    { wch: 12 },
+    { wch: 14 },
+    { wch: 20 }
+  ];
+
+  catRowMeta.forEach(({ rowIdx, kind }) => {
+    if (kind === "section-yellow" || kind === "section-pink") {
+      const fill = kind === "section-yellow" ? YELLOW_FILL : PINK_FILL;
+      for (let c = 0; c < 6; c++) {
+        const ref = XLSX.utils.encode_cell({ r: rowIdx, c });
+        if (!catWs[ref]) catWs[ref] = { t: "s", v: "" };
+        catWs[ref].s = {
+          fill,
+          font: { name: "Arial", sz: 11, bold: true, color: { rgb: "000000" } },
+          alignment: { horizontal: "left", vertical: "center" }
+        };
+      }
+    } else if (kind === "header") {
+      for (let c = 0; c < 6; c++) {
+        const ref = XLSX.utils.encode_cell({ r: rowIdx, c });
+        if (!catWs[ref]) catWs[ref] = { t: "s", v: "" };
+        catWs[ref].s = {
+          fill: { patternType: "solid", fgColor: { rgb: "E5E7EB" } },
+          font: { name: "Arial", sz: 10, bold: true, color: { rgb: "111827" } },
+          alignment: { horizontal: "center", vertical: "center" }
+        };
+      }
+    } else if (kind === "yellow" || kind === "pink") {
+      const fill = kind === "yellow" ? YELLOW_FILL : PINK_FILL;
+      for (let c = 1; c <= 4; c++) {
+        const ref = XLSX.utils.encode_cell({ r: rowIdx, c });
+        if (!catWs[ref]) catWs[ref] = { t: "s", v: "" };
+        catWs[ref].s = {
+          fill,
+          font: { name: "Arial", sz: 10, color: { rgb: "000000" } },
+          alignment: { horizontal: "center", vertical: "center" }
+        };
+      }
+    }
+  });
+
+  const catSheetName = outWb.SheetNames.includes("Categorized View") ? "Categorized_Summary" : "Categorized View";
+  XLSX.utils.book_append_sheet(outWb, catWs, catSheetName);
+
   return {
     outWorkbook: outWb,
     stats

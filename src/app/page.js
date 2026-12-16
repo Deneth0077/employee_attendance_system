@@ -2802,51 +2802,91 @@ export default function Home() {
                     </div>
                   </div>
 
-                  {/* Changes Preview Table */}
-                  <div className="glass-morphism rounded-3xl overflow-hidden">
-                    <div className="px-6 py-4 border-b border-glass-border bg-white/5 flex justify-between items-center">
-                      <h4 className="text-base font-semibold">Highlighted Cells Preview</h4>
-                      <span className="text-xs text-muted-foreground font-mono">
-                        {compareResult.stats.details.length} row(s) highlighted
-                      </span>
-                    </div>
-                    <div className="overflow-x-auto max-h-[500px] overflow-y-auto custom-scrollbar">
-                      <table className="w-full text-left border-collapse">
-                        <thead>
-                          <tr className="bg-white/5 text-muted-foreground text-[10px] uppercase tracking-wider">
-                            <th className="px-6 py-3 font-semibold">Emp No</th>
-                            <th className="px-6 py-3 font-semibold">In Date</th>
-                            <th className="px-6 py-3 font-semibold">In Time</th>
-                            <th className="px-6 py-3 font-semibold">Out Time</th>
-                            <th className="px-6 py-3 font-semibold">Out Date</th>
-                            <th className="px-6 py-3 font-semibold">Highlight</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-glass-border">
-                          {compareResult.stats.details.map((d, i) => (
-                            <tr key={`${d.empId}-${d.date}-${i}`} className="hover:bg-white/5 transition-colors">
-                              <td className="px-6 py-3 font-mono text-sm font-bold">{d.empId}</td>
-                              <td className="px-6 py-3 font-mono text-sm">{d.date}</td>
-                              <td className="px-6 py-3 font-mono text-sm">{d.inTime}</td>
-                              <td className="px-6 py-3 font-mono text-sm">{d.outTime}</td>
-                              <td className="px-6 py-3 font-mono text-sm">{d.outDate}</td>
-                              <td className="px-6 py-3">
-                                {d.type === "matched" ? (
-                                  <span className="text-[10px] font-bold px-2.5 py-1 rounded-full uppercase bg-yellow-400/20 text-yellow-300 border border-yellow-400/40">
-                                    Yellow (Matched)
-                                  </span>
-                                ) : (
-                                  <span className="text-[10px] font-bold px-2.5 py-1 rounded-full uppercase bg-pink-400/20 text-pink-300 border border-pink-400/40">
-                                    Pink ({d.type === "filled" ? "Filled" : "Added"})
-                                  </span>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                  {/* Categorized Changes Preview: Yellow first, Pink second */}
+                  {(() => {
+                    const yellowRows = compareResult.stats.details.filter((d) => d.type === "matched");
+                    const pinkRows = compareResult.stats.details.filter((d) => d.type !== "matched");
+
+                    const renderCategoryTable = (title, rows, badgeVariant) => (
+                      <div className="glass-morphism rounded-3xl overflow-hidden">
+                        <div
+                          className={cn(
+                            "px-6 py-4 border-b border-glass-border flex justify-between items-center",
+                            badgeVariant === "yellow" ? "bg-yellow-400/10" : "bg-pink-400/10"
+                          )}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className={cn(
+                                "w-3 h-3 rounded-full inline-block",
+                                badgeVariant === "yellow" ? "bg-yellow-400" : "bg-pink-400"
+                              )}
+                            />
+                            <h4
+                              className={cn(
+                                "text-base font-semibold",
+                                badgeVariant === "yellow" ? "text-yellow-300" : "text-pink-300"
+                              )}
+                            >
+                              {title}
+                            </h4>
+                          </div>
+                          <span className="text-xs text-muted-foreground font-mono">
+                            {rows.length} row(s)
+                          </span>
+                        </div>
+                        <div className="overflow-x-auto max-h-[360px] overflow-y-auto custom-scrollbar">
+                          {rows.length === 0 ? (
+                            <div className="p-6 text-center text-xs text-muted-foreground italic">
+                              No records in this category.
+                            </div>
+                          ) : (
+                            <table className="w-full text-left border-collapse">
+                              <thead>
+                                <tr className="bg-white/5 text-muted-foreground text-[10px] uppercase tracking-wider">
+                                  <th className="px-6 py-3 font-semibold">Emp No</th>
+                                  <th className="px-6 py-3 font-semibold">In Date</th>
+                                  <th className="px-6 py-3 font-semibold">In Time</th>
+                                  <th className="px-6 py-3 font-semibold">Out Time</th>
+                                  <th className="px-6 py-3 font-semibold">Out Date</th>
+                                  <th className="px-6 py-3 font-semibold">Highlight</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-glass-border">
+                                {rows.map((d, i) => (
+                                  <tr key={`${d.empId}-${d.date}-${i}`} className="hover:bg-white/5 transition-colors">
+                                    <td className="px-6 py-3 font-mono text-sm font-bold">{d.empId}</td>
+                                    <td className="px-6 py-3 font-mono text-sm">{d.date}</td>
+                                    <td className="px-6 py-3 font-mono text-sm">{d.inTime}</td>
+                                    <td className="px-6 py-3 font-mono text-sm">{d.outTime}</td>
+                                    <td className="px-6 py-3 font-mono text-sm">{d.outDate}</td>
+                                    <td className="px-6 py-3">
+                                      {d.type === "matched" ? (
+                                        <span className="text-[10px] font-bold px-2.5 py-1 rounded-full uppercase bg-yellow-400/20 text-yellow-300 border border-yellow-400/40">
+                                          Yellow (Matched)
+                                        </span>
+                                      ) : (
+                                        <span className="text-[10px] font-bold px-2.5 py-1 rounded-full uppercase bg-pink-400/20 text-pink-300 border border-pink-400/40">
+                                          Pink ({d.type === "filled" ? "Filled" : "Added"})
+                                        </span>
+                                      )}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          )}
+                        </div>
+                      </div>
+                    );
+
+                    return (
+                      <div className="space-y-6">
+                        {renderCategoryTable("1. Matched Records (Yellow)", yellowRows, "yellow")}
+                        {renderCategoryTable("2. Missing / Auto-Filled Records (Pink)", pinkRows, "pink")}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </div>
