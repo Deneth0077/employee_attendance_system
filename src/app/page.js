@@ -335,19 +335,27 @@ export default function Home() {
     });
   }, [fileText, selectedEmployeesInOut, multiInOutStartDate, multiInOutEndDate]);
 
-  const formatDMY = (dateOrStr) => {
+  const formatExcelMDY = (dateOrStr) => {
     if (!dateOrStr || dateOrStr === "-") return "-";
     if (dateOrStr instanceof Date) {
-      const d = String(dateOrStr.getDate()).padStart(2, "0");
       const m = String(dateOrStr.getMonth() + 1).padStart(2, "0");
+      const d = String(dateOrStr.getDate()).padStart(2, "0");
       const y = dateOrStr.getFullYear();
-      return `${d}/${m}/${y}`;
+      return `${m}/${d}/${y}`;
     }
     const parts = String(dateOrStr).split("-");
     if (parts.length === 3) {
-      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+      return `${parts[1]}/${parts[2]}/${parts[0]}`;
     }
     return String(dateOrStr);
+  };
+
+  const formatExcelTime = (timeStr) => {
+    if (!timeStr || timeStr === "-") return "-";
+    const [hh, mm] = String(timeStr).split(":");
+    if (hh === undefined || mm === undefined) return String(timeStr);
+    const cleanHour = String(parseInt(hh, 10));
+    return `${cleanHour}.${mm}`;
   };
 
   const downloadMultiInOutExcel = () => {
@@ -358,10 +366,10 @@ export default function Home() {
       report.dailyRecords.forEach(r => {
         if (r.status === "ABSENT") return;
 
-        const inDate = r.inTime !== "-" && r.inDateTime ? formatDMY(r.inDateTime) : formatDMY(r.date);
-        const inTime = r.inTime !== "-" ? r.inTime : "-";
-        const outTime = r.outTime !== "-" ? r.outTime : "-";
-        const outDate = r.outTime !== "-" && r.outDateTime ? formatDMY(r.outDateTime) : "-";
+        const inDate = r.inTime !== "-" && r.inDateTime ? formatExcelMDY(r.inDateTime) : formatExcelMDY(r.date);
+        const inTime = formatExcelTime(r.inTime);
+        const outTime = formatExcelTime(r.outTime);
+        const outDate = r.outTime !== "-" && r.outDateTime ? formatExcelMDY(r.outDateTime) : "-";
 
         rows.push({
           "Order": order,
