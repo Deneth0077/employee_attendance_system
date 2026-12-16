@@ -2268,51 +2268,56 @@ export default function Home() {
                         <table className="w-full text-left border-collapse">
                           <thead>
                             <tr className="bg-white/5 text-muted-foreground text-[10px] uppercase tracking-wider">
-                              <th className="px-6 py-3 font-semibold">In Date</th>
-                              <th className="px-6 py-3 font-semibold">In Time</th>
-                              <th className="px-6 py-3 font-semibold">Out Time</th>
-                              <th className="px-6 py-3 font-semibold">Out Date</th>
-                              <th className="px-6 py-3 font-semibold">Status</th>
+                              <th className="px-6 py-4 font-semibold">Date</th>
+                              <th className="px-6 py-4 font-semibold">IN Time</th>
+                              <th className="px-6 py-4 font-semibold">OUT Time</th>
+                              <th className="px-6 py-4 font-semibold text-center">Scans</th>
+                              <th className="px-6 py-4 font-semibold text-center">Hours</th>
+                              <th className="px-6 py-4 font-semibold text-center">Net Hours</th>
+                              <th className="px-6 py-4 font-semibold">Status</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-glass-border">
-                            {report.dailyRecords.map((r) => {
-                              const inDate = r.inTime !== "-" && r.inDateTime ? formatYMD(r.inDateTime) : r.date;
-                              const outDate = r.outTime !== "-" && r.outDateTime ? formatYMD(r.outDateTime) : "-";
-                              return (
-                                <tr key={r.date} className="hover:bg-white/5 transition-colors">
-                                  <td className="px-6 py-3 font-mono text-sm">{inDate}</td>
-                                  <td className="px-6 py-3 font-mono text-sm text-emerald-400 font-medium">
-                                    {r.inTime !== "-" ? r.inTime : <span className="text-muted-foreground">-</span>}
-                                  </td>
-                                  <td className="px-6 py-3 font-mono text-sm text-sky-400 font-medium">
-                                    {r.outTime !== "-" ? r.outTime : <span className="text-muted-foreground">-</span>}
-                                  </td>
-                                  <td className="px-6 py-3 font-mono text-sm">
-                                    {outDate !== "-" ? (
-                                      <span className={r.isNextDayOut ? "text-amber-400 font-semibold" : ""}>
-                                        {outDate}
-                                      </span>
-                                    ) : (
-                                      <span className="text-muted-foreground">-</span>
-                                    )}
-                                  </td>
-                                  <td className="px-6 py-3">
-                                    <span
-                                      className={cn(
-                                        "text-[10px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider",
-                                        r.status === "NORMAL" && "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30",
-                                        r.status === "ABSENT" && "bg-white/5 text-muted-foreground border border-white/10",
-                                        r.status === "OUT MISSING" && "bg-rose-500/15 text-rose-400 border border-rose-500/30",
-                                        r.status === "NO IN RECORD" && "bg-amber-500/15 text-amber-400 border border-amber-500/30"
-                                      )}
-                                    >
-                                      {r.status}
+                            {report.dailyRecords.map((row) => (
+                              <tr key={row.date} className="hover:bg-white/5 transition-colors group">
+                                <td className="px-6 py-4 font-medium">
+                                  <div className="flex flex-col">
+                                    <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-tighter leading-none mb-1">
+                                      {new Date(row.date).toLocaleDateString('en-US', { weekday: 'short' })}
                                     </span>
-                                  </td>
-                                </tr>
-                              );
-                            })}
+                                    <span className="text-sm">{row.date}</span>
+                                  </div>
+                                </td>
+                                <td className="px-6 py-4 font-mono text-sm text-emerald-400">
+                                  {row.inTime}
+                                </td>
+                                <td className="px-6 py-4 font-mono text-sm text-amber-400">
+                                  <div className="flex items-center gap-1.5">
+                                    {row.outTime}
+                                    {row.isNextDayOut && (
+                                      <span title="Clocked out next day" className="text-xs">🌙</span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="px-6 py-4 text-center">
+                                  <button
+                                    onClick={() => setSelectedDayLogs({ date: row.date, logs: row.logs })}
+                                    className="bg-white/10 hover:bg-indigo-500/20 text-indigo-400 px-3 py-1 rounded-lg text-xs font-bold transition-all border border-white/5 hover:border-indigo-500/30"
+                                  >
+                                    {row.scanCount}
+                                  </button>
+                                </td>
+                                <td className="px-6 py-4 font-semibold text-center text-sm">
+                                  {typeof row.totalHours === 'number' ? formatDuration(row.totalHours) : '--'}
+                                </td>
+                                <td className="px-6 py-4 font-semibold text-center text-sm">
+                                  {typeof row.netHours === 'number' ? formatDuration(row.netHours) : '--'}
+                                </td>
+                                <td className="px-6 py-4">
+                                  <StatusBadge status={row.status} />
+                                </td>
+                              </tr>
+                            ))}
                           </tbody>
                         </table>
                       </div>
